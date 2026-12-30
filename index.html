@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>شوتر</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none;font-family:sans-serif}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;top:8px;left:0;right:0;display:flex;justify-content:space-around;color:#fff;font-size:18px;text-shadow:0 0 4px #000;pointer-events:none}
+#cross{position:fixed;top:50%;left:50%;width:20px;height:20px;margin:-10px;border:2px solid #fff;border-radius:50%;opacity:.7;pointer-events:none}
+#fire{position:fixed;bottom:30px;right:30px;width:90px;height:90px;border-radius:50%;background:rgba(255,0,0,.5);border:3px solid #fff;color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center;user-select:none}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-size:28px;background:rgba(0,0,0,.7);text-align:center}
+#msg button{margin-top:20px;font-size:22px;padding:10px 30px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span id="hp">الصحة: 100</span><span id="sc">النقاط: 0</span></div>
+<div id="cross"></div>
+<div id="fire">نار</div>
+<div id="msg"><div>لعبة شوتر</div><div style="font-size:16px;margin-top:10px">يسار الشاشة: حركة | يمين الشاشة: التفاف</div><button id="go">ابدأ</button></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+function rs(){cv.width=innerWidth;cv.height=innerHeight}rs();addEventListener('resize',rs);
+const MAP=[
+"################",
+"#..............#",
+"#..##......##..#",
+"#..#........#..#",
+"#..............#",
+"#......##......#",
+"#......##......#",
+"#..............#",
+"#..#........#..#",
+"#..##......##..#",
+"#..............#",
+"################"];
+const MW=16,MH=12;
+function wall(x,y){x=Math.floor(x);y=Math.floor(y);if(x<0||y<0||x>=MW||y>=MH)return true;return MAP[y][x]==='#'}
+let P,enemies,score,over,started=false,shootT=0,flash=0;
+function reset(){P={x:2,y:2,a:0,hp:100};score=0;over=false;enemies=[];for(let i=0;i<5;i++)spawn()}
+function spawn(){let x,y;do{x=1+Math.random()*14;y=1+Math.random()*10}while(wall(x,y)||Math.hypot(x-P.x,y-P.y)<5);enemies.push({x,y,hp:3,cd:0})}
+const keys={};
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let mv={x:0,y:0},tm={},lookId=null,moveId=null,startM=null;
+function shoot(){if(shootT>0||over)return;shootT=0.25;flash=0.08;
+ let best=null,bd=1e9;
+ for(const e of enemies){const dx=e.x-P.x,dy=e.y-P.y,d=Math.hypot(dx,dy);let da=Math.atan2(dy,dx)-P.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+  if(Math.abs(da)<0.12/Math.max(d*0.3,0.5)+0.05&&d<bd&&visible(e)){best=e;bd=d}}
+ if(best){best.hp--;if(best.hp<=0){enemies.splice(enemies.indexOf(best),1);score+=10;spawn();if(score%50===0)spawn()}}}
+function visible(e){const dx=e.x-P.x,dy=e.y-P.y,d=Math.hypot(dx,dy);for(let t=0;t<d;t+=0.1){if(wall(P.x+dx/d*t,P.y+dy/d*t))return false}return true}
+const fb=document.getElementById('fire');
+fb.addEventListener('touchstart',e=>{e.preventDefault();shoot()});
+addEventListener('mousedown',e=>{if(started)shoot()});
+addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.target===fb)continue;if(t.clientX<innerWidth/2){moveId=t.identifier;startM={x:t.clientX,y:t.clientY}}else{lookId=t.identifier;tm[t.identifier]=t.clientX}}},{passive:false});
+addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches){if(t.identifier===moveId&&startM){mv.x=Math.max(-1,Math.min(1,(t.clientX-startM.x)/50));mv.y=Math.max(-1,Math.min(1,(t.clientY-startM.y)/50))}
+ if(t.identifier===lookId){P.a+=(t.clientX-tm[t.identifier])*0.008;tm[t.identifier]=t.clientX}}},{passive:false});
+addEventListener('touchend',e=>{for(const t of e.changedTouches){if(t.identifier===moveId){moveId=null;mv={x:0,y:0}}if(t.identifier===lookId)lookId=null}});
+addEventListener('mousemove',e=>{if(started&&document.pointerLockElement===cv)P.a+=e.movementX*0.003});
+cv.addEventListener('click',()=>{if(!('ontouchstart' in window))cv.requestPointerLock()});
+function move(dt){let f=0,s=0;if(keys.w)f+=1;if(keys.s)f-=1;if(keys.d)s+=1;if(keys.a)s-=1;f+=-mv.y;s+=mv.x;
+ if(keys.arrowleft)P.a-=2*dt;if(keys.arrowright)P.a+=2*dt;
+ const sp=2.5*dt,dx=(Math.cos(P.a)*f-Math.sin(P.a)*s)*sp,dy=(Math.sin(P.a)*f+Math.cos(P.a)*s)*sp;
+ if(!wall(P.x+dx*3,P.y))P.x+=dx;if(!wall(P.x,P.y+dy*3))P.y+=dy}
+function update(dt){if(over)return;move(dt);shootT-=dt;flash-=dt;
+ for(const e of enemies){const dx=P.x-e.x,dy=P.y-e.y,d=Math.hypot(dx,dy);
+  if(d>1.2){const nx=e.x+dx/d*0.9*dt,ny=e.y+dy/d*0.9*dt;if(!wall(nx,e.y))e.x=nx;if(!wall(e.x,ny))e.y=ny}
+  else{e.cd-=dt;if(e.cd<=0){P.hp-=10;e.cd=1;flash=0.15}}}
+ if(P.hp<=0){over=true;P.hp=0;const m=document.getElementById('msg');m.style.display='flex';m.firstElementChild.textContent='انتهت اللعبة - نقاطك: '+score;document.getElementById('go').textContent='العب مرة ثانية'}
+ document.getElementById('hp').textContent='الصحة: '+P.hp;document.getElementById('sc').textContent='النقاط: '+score}
+function render(){const W=cv.width,H=cv.height,FOV=Math.PI/3;
+ ctx.fillStyle='#334';ctx.fillRect(0,0,W,H/2);ctx.fillStyle='#432';ctx.fillRect(0,H/2,W,H/2);
+ const cols=Math.floor(W/3),zb=[];
+ for(let i=0;i<cols;i++){const ra=P.a-FOV/2+FOV*i/cols;let d=0;const cx=Math.cos(ra),cy=Math.sin(ra);
+  while(d<20){d+=0.03;if(wall(P.x+cx*d,P.y+cy*d))break}
+  zb[i]=d;const dd=d*Math.cos(ra-P.a),h=Math.min(H,H/dd*0.9),sh=Math.max(0,255-dd*22);
+  ctx.fillStyle='rgb('+sh+','+(sh*0.7|0)+','+(sh*0.5|0)+')';ctx.fillRect(i*3,(H-h)/2,3,h)}
+ const sorted=enemies.map(e=>({e,d:Math.hypot(e.x-P.x,e.y-P.y)})).sort((a,b)=>b.d-a.d);
+ for(const {e,d} of sorted){let da=Math.atan2(e.y-P.y,e.x-P.x)-P.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+  if(Math.abs(da)>FOV/2+0.3)continue;const dd=d*Math.cos(da),sx=W/2+Math.tan(da)/Math.tan(FOV/2)*W/2,sz=Math.min(H,H/dd*0.9);
+  const ci=Math.floor(sx/3);if(ci>=0&&ci<cols&&zb[ci]<d-0.2)continue;
+  ctx.fillStyle='#c22';ctx.fillRect(sx-sz*0.2,H/2-sz*0.4,sz*0.4,sz*0.8);
+  ctx.fillStyle='#fc9';ctx.beginPath();ctx.arc(sx,H/2-sz*0.48,sz*0.12,0,7);ctx.fill();
+  ctx.fillStyle='#0f0';ctx.fillRect(sx-sz*0.2,H/2-sz*0.65,sz*0.4*(e.hp/3),4)}
+ if(flash>0){ctx.fillStyle='rgba(255,'+(over?0:200)+',0,0.25)';ctx.fillRect(0,0,W,H)}}
+let last=0;
+function loop(t){const dt=Math.min(0.05,(t-last)/1000);last=t;if(started){update(dt);render()}requestAnimationFrame(loop)}
+document.getElementById('go').onclick=()=>{reset();started=true;document.getElementById('msg').style.display='none'};
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
